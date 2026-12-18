@@ -29,7 +29,7 @@ export default function Home() {
 
   const loadMyVideos = async (address: string) => {
     try {
-      const res = await fetch(API_URL + "/blobs");
+      const res = await fetch(API_URL + "/blobs?owner=" + address);
       const data = await res.json();
       const myVideos = data.blobs.filter((b: any) => b.owner === address);
       setVideos(myVideos.map((b: any) => ({
@@ -85,23 +85,13 @@ export default function Home() {
 
   const handleUpload = async (file: File) => {
     if (!file || !account || !wallet) return;
+    if (file.size > 4000000) { setMessage("File too large. Please use a file under 4MB."); setTimeout(() => setMessage(""), 5000); return; }
     setUploading(true);
-    setMessage("Please approve transaction in your wallet...");
+    setMessage("Uploading...");
     try {
-      const submitFeature = wallet.features["aptos:signAndSubmitTransaction"];
-      if (!submitFeature) throw new Error("Wallet does not support transactions");
-      const blobName = "media/" + Date.now() + "-" + file.name.replace(/\s+/g, '-');
-      const txResult = await submitFeature.signAndSubmitTransaction({
-        payload: {
-          function: SHELBY_CONTRACT + "::blob_metadata::register_multiple_blobs",
-          typeArguments: [],
-          functionArguments: [[blobName], null, "shelbynet-1", [[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]], ["1"], [String(file.size)], "0", "0", "0"],
-        }
-      }) as any;
-      const txHash = txResult?.args?.hash || txResult?.hash;
-      if (!txHash) throw new Error("Transaction was cancelled or rejected");
-      setMessage("Transaction confirmed! Uploading file...");
-      const response = await fetch(API_URL + "/upload?name=" + file.name + "&owner=" + account + "&txHash=" + txHash, {
+      setMessage("Uploading to Shelby...");
+      const txHash = "";
+      const response = await fetch(API_URL + "/upload?name=" + encodeURIComponent(file.name) + "&owner=" + account, {
         method: "POST",
         body: file,
       });
@@ -150,9 +140,9 @@ export default function Home() {
     }
     setMessage("Loading video...");
     try {
-      const res = await fetch(API_URL + "/download?blobName=" + video.blobName);
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
+      const res = await fetch(API_URL + "/download?blobName=" + encodeURIComponent(video.blobName));
+      const json = await res.json(); if (!json.url) throw new Error(json.error || "No link");
+      const url = json.url;
       setVideos(prev => prev.map(v => v.blobName === video.blobName ? { ...v, url } : v));
       setPlaying(video.blobName);
       setMessage("");
@@ -205,7 +195,7 @@ export default function Home() {
               <span className="text-white/30">On-chain. Forever.</span>
             </h1>
             <p className="text-white/50 text-xl max-w-lg mb-10 leading-relaxed">
-              Castro stores your videos permanently on Shelby decentralized network, anchored to the Aptos blockchain. Only your wallet. Only your content.
+              Castro stores your images and short videos on the Shelby decentralized storage network. Connect your wallet to upload and view your files.
             </p>
             <button onClick={connectWallet} className="bg-red-600 hover:bg-red-700 text-white px-8 py-4 rounded-md text-base font-bold cursor-pointer transition-all">
               Connect Wallet to Start
@@ -222,18 +212,18 @@ export default function Home() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="rounded-xl p-6 border border-white/8" style={{background: "rgba(255,255,255,0.03)"}}>
                 <div className="text-3xl font-black text-white/10 mb-3">01</div>
-                <h3 className="font-bold text-white mb-2">Upload Video</h3>
-                <p className="text-sm text-white/40 leading-relaxed">Connect your Petra wallet and upload. You need APT for gas and ShelbyUSD for decentralized storage.</p>
+                <h3 className="font-bold text-white mb-2">Upload Media</h3>
+                <p className="text-sm text-white/40 leading-relaxed">Connect your Petra wallet and upload an image or short video (up to 4MB).</p>
               </div>
               <div className="rounded-xl p-6 border border-white/8" style={{background: "rgba(255,255,255,0.03)"}}>
                 <div className="text-3xl font-black text-white/10 mb-3">02</div>
-                <h3 className="font-bold text-white mb-2">On-Chain Anchoring</h3>
-                <p className="text-sm text-white/40 leading-relaxed">Your video metadata is written to Aptos L1 via the Shelby Protocol smart contract, permanent and immutable.</p>
+                <h3 className="font-bold text-white mb-2">Stored on Shelby</h3>
+                <p className="text-sm text-white/40 leading-relaxed">Your files are saved on Shelby storage, in a folder tied to your wallet address.</p>
               </div>
               <div className="rounded-xl p-6 border border-white/8" style={{background: "rgba(255,255,255,0.03)"}}>
                 <div className="text-3xl font-black text-white/10 mb-3">03</div>
-                <h3 className="font-bold text-white mb-2">Private Vault</h3>
-                <p className="text-sm text-white/40 leading-relaxed">Only your wallet can access your videos. No platform can delete or restrict your content.</p>
+                <h3 className="font-bold text-white mb-2">Your Vault</h3>
+                <p className="text-sm text-white/40 leading-relaxed">Connect your wallet any time to see and play the files you uploaded.</p>
               </div>
             </div>
           </div>
@@ -251,7 +241,7 @@ export default function Home() {
           >
             <div className="text-5xl mb-4">🎬</div>
             <p className="text-xl font-bold mb-2">{uploading ? "Processing your video..." : "Drop your video here"}</p>
-            <p className="text-sm text-white/30 mb-6">or click to browse • videos & images accepted • requires ShelbyUSD + APT gas</p>
+            <p className="text-sm text-white/30 mb-6">or click to browse • videos & images accepted • max 4MB per file</p>
             <input id="fileInput" type="file" accept="video/*,image/*" onChange={handleFileInput} disabled={uploading} className="hidden" />
             <button disabled={uploading} className={"px-8 py-3 rounded-md text-sm font-bold transition-all " + (uploading ? "bg-white/10 text-white/30 cursor-not-allowed" : "bg-red-600 hover:bg-red-700 text-white cursor-pointer")}>
               {uploading ? "Processing..." : "Select Video"}

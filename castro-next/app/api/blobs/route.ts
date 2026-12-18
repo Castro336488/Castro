@@ -1,26 +1,25 @@
-import { NextResponse } from 'next/server';
-import { Octokit } from '@octokit/rest';
+import { NextRequest, NextResponse } from 'next/server';
+import { ListObjectsV2Command } from '@aws-sdk/client-s3';
+import { s3, BUCKET } from '../../lib/shelby-s3';
 
-const octokit = new Octokit({ auth: process.env.GITHUB_TOKEN });
-const GITHUB_OWNER = 'Castro336488';
-const GITHUB_REPO = 'Castro';
-const GITHUB_FILE = 'castro-api/blobs.json';
+export const dynamic = 'force-dynamic';
 
-async function getBlobs() {
+export async function GET(req: NextRequest) {
   try {
-    const { data } = await octokit.repos.getContent({
-      owner: GITHUB_OWNER,
-      repo: GITHUB_REPO,
-      path: GITHUB_FILE,
+    const owner = new URL(req.url).searchParams.get('owner') || '';
+    if (!/^0x[0-9a-fA-F]{1,64}$/.test(owner)) {
+      return NextResponse.json({ blobs: [] });
+    }
+    const out = await s3.send(
+      new ListObjectsV2Command({ Bucket: BUCKET, Prefix: owner + '/' })
+    );
+    const blobs = (out.Contents || []).map((o) => {
+      const blobName = o.Key as string;
+      const name = blobName.slice(owner.length + 1).replace(/^\d+-/, '');
+      return { name, blobName, owner, uploadedAt: o.LastModified?.toISOString() };
     });
-    const content = Buffer.from((data as any).content, 'base64').toString('utf8');
-    return { blobs: JSON.parse(content).blobs, sha: (data as any).sha };
-  } catch (err) {
-    return { blobs: [], sha: null };
+    return NextResponse.json({ blobs });
+  } catch (e: any) {
+    return NextResponse.json({ error: e.message, blobs: [] }, { status: 500 });
   }
-}
-
-export async function GET() {
-  const { blobs } = await getBlobs();
-  return NextResponse.json({ blobs });
 }
